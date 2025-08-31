@@ -1,0 +1,1 @@
+#Makes sure we only send data that is allowed to leave and that it is hashed and protected

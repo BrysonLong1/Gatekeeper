@@ -1,0 +1,74 @@
+# ---- docker-compose.yml -----------------------------------------------------
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: gatekeeper
+      POSTGRES_PASSWORD: gatekeeper
+      POSTGRES_DB: gatekeeper
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gatekeeper -d gatekeeper"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      FLASK_ENV: production
+      PORT: 8080
+      DATABASE_URL: postgresql://gatekeeper:gatekeeper@db:5432/gatekeeper
+      REDIS_URL: redis://redis:6379/0
+      # Auth
+      HMAC_SECRET: ${HMAC_SECRET:-}
+      APP_KEY: ${APP_KEY:-gk_app_key_dev}
+      # Meta / GA4 (optional)
+      META_TOKEN: ${META_TOKEN:-}
+      META_PIXEL_ID: ${META_PIXEL_ID:-}
+      META_API_VERSION: v20.0
+      GA4_MEASUREMENT_ID: ${GA4_MEASUREMENT_ID:-}
+      GA4_API_SECRET: ${GA4_API_SECRET:-}
+    ports:
+      - "8080:8080"
+    command: >
+      bash -lc "python -m migrate && gunicorn -k gthread -w 2 -b 0.0.0.0:8080 app:app"
+
+  worker:
+    build: .
+    depends_on:
+      app:
+        condition: service_started
+    environment:
+      FLASK_ENV: production
+      DATABASE_URL: postgresql://gatekeeper:gatekeeper@db:5432/gatekeeper
+      REDIS_URL: redis://redis:6379/0
+      META_TOKEN: ${META_TOKEN:-}
+      META_PIXEL_ID: ${META_PIXEL_ID:-}
+      META_API_VERSION: v20.0
+      GA4_MEASUREMENT_ID: ${GA4_MEASUREMENT_ID:-}
+      GA4_API_SECRET: ${GA4_API_SECRET:-}
+    command: >
+      bash -lc "rq worker -u $$REDIS_URL outbound"
+
+volumes:
+  pgdata:

@@ -1,0 +1,1 @@
+# hits gatekeeper api endpoints to make sure they're working as expected
